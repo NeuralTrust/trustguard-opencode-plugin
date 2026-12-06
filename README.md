@@ -21,7 +21,10 @@ Works with **OpenCode V2** (`@opencode/plugin`, `id` + `setup`) and **OpenCode V
 - A TrustGuard **collector key** (`tgk_…`). The SaaS base URL `https://trustguard.neuraltrust.ai` is the default. In the NeuralTrust console create a
   collector (Agent Security → Collectors), create its key on **Auth** and assign a policy. See
   [Collectors](https://docs.neuraltrust.ai/trustguard/concepts/collectors).
-- OpenCode V2, or OpenCode V1 1.18.29 or newer.
+- OpenCode V2, or OpenCode V1 1.18.29 or newer. In the official OpenCode builds, the plugin uses Bun's `fetch`.
+  With OpenCode V2, or V1 1.19.4 or newer, that connection offers the hybrid post-quantum key exchange
+  `X25519MLKEM768`, which NeuralTrust-hosted endpoints accept. V1 1.18.29 to 1.19.3 work normally, using a
+  classical key exchange.
 
 ## Install
 
