@@ -1,4 +1,4 @@
-import { evaluate, type EvaluateRequest, type EvaluateResponse, type FetchLike, type Finding } from "./client.ts"
+import { NoKeyError, evaluate, type EvaluateRequest, type EvaluateResponse, type FetchLike, type Finding } from "./client.ts"
 import { eventEnabled, type Config } from "./config.ts"
 
 export const LOG_PREFIX = "trustguard-opencode"
@@ -145,13 +145,6 @@ export class Guard {
   }
 
   private async run(event: string, req: EvaluateRequest): Promise<Verdict> {
-    if (!this.config.apiKey) {
-      if (!this.warnedMissingKey) {
-        this.warnedMissingKey = true
-        this.log("warn", `TRUSTGUARD_API_KEY missing; allowing ${event} without evaluation`)
-      }
-      return allow()
-    }
     if (!eventEnabled(this.config, event)) return allow()
     try {
       const res = await evaluate(this.config, req, this.fetchImpl)
@@ -161,6 +154,13 @@ export class Guard {
       }
       return v
     } catch (err) {
+      if (err instanceof NoKeyError) {
+        if (!this.warnedMissingKey) {
+          this.warnedMissingKey = true
+          this.log("warn", `TRUSTGUARD_API_KEY missing and no TrustSensor broker; allowing ${event} without evaluation`)
+        }
+        return allow()
+      }
       this.log("warn", `evaluate failed (${event}): ${(err as Error).message}`)
       if (this.config.failMode === "closed") {
         return {

@@ -9,6 +9,9 @@
  *  - before a tool runs     → POST /v1/evaluate (mcp tools/call, direction=input); block/ask/transform enforced
  *  - after a tool runs      → POST /v1/evaluate (mcp tool result, direction=output); result withheld or masked
  *  - user prompt submission → POST /v1/evaluate (llm messages, direction=input); block stops the prompt
+ *
+ * Where the TrustSensor endpoint agent serves the hook, each evaluation goes through its local broker instead, with
+ * no API key (src/broker.ts).
  */
 import type { Plugin as V1Plugin, Hooks as V1Hooks, PluginInput as V1Input } from "@opencode-ai/plugin"
 import type { Plugin as V2 } from "@opencode/plugin"

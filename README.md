@@ -20,7 +20,8 @@ Works with **OpenCode V2** (`@opencode/plugin`, `id` + `setup`) and **OpenCode V
 
 - A TrustGuard **collector key** (`tgk_…`). The SaaS base URL `https://trustguard.neuraltrust.ai` is the default. In the NeuralTrust console create a
   collector (Agent Security → Collectors), create its key on **Auth** and assign a policy. See
-  [Collectors](https://docs.neuraltrust.ai/trustguard/concepts/collectors).
+  [Collectors](https://docs.neuraltrust.ai/trustguard/concepts/collectors). Not needed on devices where the
+  TrustSensor endpoint agent serves the hook (see [below](#with-the-trustsensor-endpoint-agent)).
 - OpenCode V2, or OpenCode V1 1.18.29 or newer. In the official OpenCode builds, the plugin uses Bun's `fetch`.
   With OpenCode V2, or V1 1.19.4 or newer, that connection offers the hybrid post-quantum key exchange
   `X25519MLKEM768`, which NeuralTrust-hosted endpoints accept. V1 1.18.29 to 1.19.3 work normally, using a
@@ -56,12 +57,14 @@ export TRUSTGUARD_DATA_URL="https://trustguard.neuraltrust.ai"   # optional: thi
 
 | Env var | File key | Default | Meaning |
 | --- | --- | --- | --- |
-| `TRUSTGUARD_API_KEY` | `api_key` | — | Collector key. **Without it the plugin allows everything** and logs a warning. |
+| `TRUSTGUARD_API_KEY` | `api_key` | — | Collector key. **Without it (and without the TrustSensor broker) the plugin allows everything** and logs a warning. |
 | `TRUSTGUARD_DATA_URL` | `data_url` | `https://trustguard.neuraltrust.ai` | TrustGuard base URL (serves `/v1/evaluate`). Change it only for another region or a self-hosted data plane (see the collector's **Connection** tab). |
 | `TRUSTGUARD_FAIL_MODE` | `fail_mode` | `open` | When TrustGuard is unreachable, times out or returns non-200: `open` allows, `closed` denies. |
 | `TRUSTGUARD_TRANSFORM_ACTION` | `transform_action` | `ask` | How a `transform` verdict on a tool call is applied: `ask`, `deny` or `allow`. |
 | `TRUSTGUARD_TIMEOUT_MS` | `timeout_ms` | `5000` | Timeout for each evaluate call. |
 | `TRUSTGUARD_CONSUMER_ID` | `consumer_id` | — | Optional `consumer_id` sent with every evaluation. |
+| `TRUSTGUARD_BROKER` | `broker` | `auto` | `auto`: evaluate through the TrustSensor endpoint agent where it serves the hook. `off`: always use `api_key`. |
+| `TRUSTGUARD_BROKER_ENDPOINT` | `broker_endpoint` | per OS | Replaces the broker's socket or pipe path (tests). |
 | — | `report_notice` | `true` | Log report-only findings. |
 | — | `max_content_bytes` | `262144` | Tool output is truncated to this size before evaluation. |
 | — | `events` | all on | Disable events, e.g. `{ "tool.execute.after": false }` (`tool.execute.before`, `tool.execute.after`, `chat.message`). |
@@ -73,7 +76,8 @@ Values resolve as **env > plugin options > user file > managed file > default**:
 - User file: `~/.trustguard/opencode.json` (override with `TRUSTGUARD_OPENCODE_CONFIG`).
 - Managed file (MDM): `/etc/trustguard/opencode.json`, `/Library/Application Support/TrustGuard/opencode.json` or
   `%ProgramData%\TrustGuard\opencode.json` (override with `TRUSTGUARD_OPENCODE_SYSTEM_CONFIG`). When it contains an
-  `api_key`, the `api_key`, `data_url` and `fail_mode` it sets cannot be overridden by the developer.
+  `api_key` or a `broker` setting, the `api_key`, `data_url`, `fail_mode`, `broker` and `broker_endpoint` it sets cannot
+  be overridden by the developer.
 
 ```json
 {
@@ -82,6 +86,25 @@ Values resolve as **env > plugin options > user file > managed file > default**:
   "fail_mode": "closed"
 }
 ```
+
+## With the TrustSensor endpoint agent
+
+Where the TrustSensor endpoint agent runs, the plugin evaluates through its local broker
+(`/var/run/trustsensor/broker.sock` on macOS, `/run/trustsensor/broker.sock` on Linux, `\\.\pipe\TrustSensor.Broker`
+on Windows) before anything else. The agent authenticates the device to TrustGuard and states who ran the hook (the
+MDM email of the OS account), so the device needs **no `tgk_…` key**. The broker gets the same `/v1/evaluate` body the
+plugin would post, never the key.
+
+| The broker | The plugin |
+| --- | --- |
+| Serves the hook | Uses TrustGuard's answer; a TrustGuard error applies `fail_mode` |
+| Is absent, or answers `not_configured` / `unsupported` | Evaluates with `api_key` as before; without one, allows |
+| Answers `unavailable` / `invalid_request`, or does not answer within `timeout_ms` | Applies `fail_mode` (it does not fall back to the key) |
+
+On macOS and Linux the plugin uses the socket only if root (or the user running OpenCode) owns it and its directory,
+and no one else can write to that directory. On Windows it connects to the pipe by name: Node cannot read a pipe's
+owner. `"broker": "off"` (or `TRUSTGUARD_BROKER=off`) always uses the key. A `broker` setting in the managed file
+locks it, as `api_key` does.
 
 ## Verdicts
 
@@ -99,14 +122,15 @@ auto-approves it, and non-interactive runs reject it.
 ## Logging
 
 Messages are prefixed with `trustguard-opencode:` (OpenCode V1: via the app log, service `trustguard-opencode`;
-V2: stderr / server log). Only the verdict, the status and the `trace_id` are logged, never content.
+V2: stderr / server log). Only the verdict, the status and the `trace_id` are logged, never content (nor what the
+TrustSensor broker relays).
 
 ## Develop
 
 ```sh
 npm install
 npm run build
-npm test        # node:test with a mocked fetch, no network
+npm test        # node:test with a mocked fetch and a fake TrustSensor broker, no network
 npm pack --dry-run
 ```
 

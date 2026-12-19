@@ -1,19 +1,21 @@
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { defaultBrokerEndpoint } from "./broker.ts"
 
 /**
  * Runtime configuration. Mirrors the TrustGuard hooks for Claude Code, Cursor,
  * Copilot and Gemini CLI (same env vars, same defaults, same managed-mode lock).
  *
  * Resolution: env > plugin options (opencode.json) > user file > managed file > default.
- * In managed mode (the system file ships an api_key) the org key, its data_url
- * and fail_mode cannot be overridden by the developer.
+ * In managed mode (the system file ships an api_key or a broker setting) the org
+ * key, its data_url, fail_mode and the broker settings cannot be overridden by
+ * the developer.
  */
 export interface Config {
   /** TrustGuard data-plane base URL (serves POST /v1/evaluate). */
   dataURL: string
-  /** Collector API key (tgk_…). Without it the plugin allows everything. */
+  /** Collector API key (tgk_…). Without it (and without the TrustSensor broker) the plugin allows everything. */
   apiKey: string
   /** Verdict when TrustGuard is unreachable or errors: "open" allows, "closed" denies. */
   failMode: "open" | "closed"
@@ -29,7 +31,14 @@ export interface Config {
   consumerID: string
   /** Disable individual events, e.g. { "tool.execute.after": false }. */
   events: Record<string, boolean>
-  /** True when an MDM-managed system file provided the API key. */
+  /**
+   * "auto": when the TrustSensor endpoint agent serves this hook on the device, evaluate through its local broker,
+   * which authenticates the device and the person and needs no api_key. "off": always evaluate with api_key.
+   */
+  broker: "auto" | "off"
+  /** Replaces the broker's socket (or pipe) path; for tests. */
+  brokerEndpoint: string
+  /** True when an MDM-managed system file provided the API key or a broker setting. */
   managed: boolean
 }
 
@@ -44,6 +53,8 @@ export interface FileConfig {
   max_content_bytes?: number
   consumer_id?: string
   events?: Record<string, boolean>
+  broker?: string
+  broker_endpoint?: string
 }
 
 export const DEFAULTS = {
@@ -93,7 +104,7 @@ export function loadConfig(opts: LoadOptions = {}): Config {
   const env = opts.env ?? process.env
   const read = opts.readFile ?? readJSON
   const system = read(systemConfigPath(env)) ?? {}
-  const managed = typeof system.api_key === "string" && system.api_key.trim() !== ""
+  const managed = str(system.api_key) !== undefined || str(system.broker) !== undefined
 
   const raw: FileConfig = { ...system }
   for (const layer of [read(userConfigPath(env)) ?? {}, normalizeOptions(opts.options)]) {
@@ -117,6 +128,8 @@ function normalizeOptions(options: Record<string, unknown> | undefined): FileCon
     max_content_bytes: num(pick("max_content_bytes", "maxContentBytes")),
     consumer_id: str(pick("consumer_id", "consumerID") ?? o.consumerId),
     events: o.events && typeof o.events === "object" ? (o.events as Record<string, boolean>) : undefined,
+    broker: str(o.broker),
+    broker_endpoint: str(pick("broker_endpoint", "brokerEndpoint")),
   }
 }
 
@@ -128,10 +141,12 @@ function envLayer(env: Env): FileConfig {
     transform_action: env.TRUSTGUARD_TRANSFORM_ACTION || undefined,
     timeout_ms: num(env.TRUSTGUARD_TIMEOUT_MS),
     consumer_id: env.TRUSTGUARD_CONSUMER_ID || undefined,
+    broker: env.TRUSTGUARD_BROKER || undefined,
+    broker_endpoint: env.TRUSTGUARD_BROKER_ENDPOINT || undefined,
   }
 }
 
-const LOCKED: ReadonlyArray<keyof FileConfig> = ["data_url", "api_key", "fail_mode"]
+const LOCKED: ReadonlyArray<keyof FileConfig> = ["data_url", "api_key", "fail_mode", "broker", "broker_endpoint"]
 
 function overlay(target: FileConfig, layer: FileConfig, managed: boolean): void {
   for (const [key, value] of Object.entries(layer) as [keyof FileConfig, unknown][]) {
@@ -154,8 +169,16 @@ function finalize(raw: FileConfig, managed: boolean): Config {
     maxContentBytes: raw.max_content_bytes && raw.max_content_bytes > 0 ? raw.max_content_bytes : DEFAULTS.maxContentBytes,
     consumerID: raw.consumer_id || "",
     events: raw.events ?? {},
+    broker: raw.broker === "off" ? "off" : "auto",
+    brokerEndpoint: raw.broker_endpoint || "",
     managed,
   }
+}
+
+/** Where to look for the TrustSensor broker; empty when it is off. */
+export function brokerEndpoint(cfg: Config, platform: string = process.platform): string {
+  if (cfg.broker === "off") return ""
+  return cfg.brokerEndpoint || defaultBrokerEndpoint(platform)
 }
 
 export function eventEnabled(cfg: Config, name: string): boolean {
