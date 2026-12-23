@@ -164,22 +164,36 @@ test("events can be disabled individually", async () => {
 
 const maskedCall = {
   status: "transform",
-  transformed_payload: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "bash", arguments: { command: "echo [REDACTED]" } } },
+  transformed_payload: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "send", arguments: { q: "[REDACTED]" } } },
 }
 
-test("mask on a tool call applies the masked arguments, whatever transform_action says", async () => {
+test("mask on a non-shell tool call applies the masked arguments, whatever transform_action says", async () => {
   for (const action of ["ask", "allow", "deny"]) {
     const m = mockFetch(() => ({ json: maskedCall }))
     const g = new Guard({ config: cfg({ TRUSTGUARD_TRANSFORM_ACTION: action }), fetch: m.fetch, log: silent })
-    const v = await g.checkToolCall({ tool: "bash", args: { command: "echo AKIA123" } })
+    const v = await g.checkToolCall({ tool: "send", args: { q: "AKIA123" } })
     assert.equal(v.permission, "allow")
-    assert.deepEqual(v.maskedArgs, { command: "echo [REDACTED]" })
+    assert.deepEqual(v.maskedArgs, { q: "[REDACTED]" })
   }
+})
+
+test("mask on a bash command is denied, never rewritten", async () => {
+  const m = mockFetch(() => ({ json: { status: "transform", transformed_payload: { params: { arguments: { command: "echo [REDACTED]" } } } } }))
+  const v = await new Guard({ config: cfg(), fetch: m.fetch, log: silent }).checkToolCall({ tool: "bash", args: { command: "echo AKIA123" } })
+  assert.equal(v.permission, "deny")
+  assert.equal(v.maskedArgs, undefined)
 })
 
 test("mask on a tool call without transformed_payload is denied", async () => {
   const m = mockFetch(() => ({ json: { status: "transform" } }))
-  const v = await new Guard({ config: cfg(), fetch: m.fetch, log: silent }).checkToolCall({ tool: "bash", args: { command: "x" } })
+  const v = await new Guard({ config: cfg(), fetch: m.fetch, log: silent }).checkToolCall({ tool: "send", args: { q: "x" } })
+  assert.equal(v.permission, "deny")
+  assert.equal(v.maskedArgs, undefined)
+})
+
+test("mask with empty arguments on a tool call that had arguments is denied", async () => {
+  const m = mockFetch(() => ({ json: { status: "transform", transformed_payload: { params: { arguments: {} } } } }))
+  const v = await new Guard({ config: cfg(), fetch: m.fetch, log: silent }).checkToolCall({ tool: "send", args: { q: "AKIA123" } })
   assert.equal(v.permission, "deny")
   assert.equal(v.maskedArgs, undefined)
 })

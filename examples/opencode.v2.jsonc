@@ -3,7 +3,7 @@
   "plugins": [
     {
       "package": "@neuraltrust/opencode-trustguard",
-      "options": { "fail_mode": "closed", "transform_action": "ask" }
+      "options": { "fail_mode": "closed" }
     }
   ]
 }

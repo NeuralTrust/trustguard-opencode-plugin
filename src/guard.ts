@@ -63,7 +63,7 @@ export class Guard {
     this.hostAttributes = opts.hostAttributes ?? {}
   }
 
-  /** PreToolUse equivalent: every tool call is scored as an MCP tools/call (ENG-1620). */
+  /** PreToolUse equivalent: every tool call is scored as an MCP tools/call. */
   async checkToolCall(call: ToolCall): Promise<Verdict> {
     if (!call.tool) return allow()
     const req = this.base("tool.execute.before", call)
@@ -76,10 +76,12 @@ export class Guard {
     }
     const v = await this.run("tool.execute.before", req)
     if (!v.fromTransform) return v
-    // A mask is applied, never forwarded as the original; no usable masked input means deny.
+    // A mask is applied to non-shell tools and never forwarded as the original.
+    // A masked shell command is denied (mask tokens are shell globs), as is an unusable or empty mask.
     const masked = maskedArguments(v.response?.transformed_payload)
-    if (masked) return { ...v, maskedArgs: masked }
-    return { ...v, permission: "deny", message: `${v.message}; the masked input was unavailable, so the action was blocked` }
+    const hadArgs = Object.keys(toolArguments(call.args)).length > 0
+    if (call.tool.toLowerCase() !== "bash" && masked && (!hadArgs || Object.keys(masked).length > 0)) return { ...v, maskedArgs: masked }
+    return { ...v, permission: "deny", message: `${v.message}; the action was blocked` }
   }
 
   /** PostToolUse equivalent: tool output is model-bound context, scored as an MCP tool result (direction=output). */

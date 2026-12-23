@@ -19,7 +19,7 @@ nessuna PR aperta.
   - `attributes`: `collector.type=ide`, `source.application=opencode-plugin`, `opencode.{tool,session_id,call_id,agent,…}`.
 - Risposta: `status` ∈ allow · report · transform · ask · block · skip, `findings[]`, `trace_id`, `transformed_payload`.
   HTTP 200 anche per `block`; ogni non-200 (400/401/402/403/429/500/503), timeout o errore di rete → fail mode.
-- Criterio (applyVerdict identico): block → deny; transform → `TRUSTGUARD_TRANSFORM_ACTION` (default ask);
+- Criterio (applyVerdict identico): block → deny; transform → maschera applicata ai tool non shell, negata per prompt e per `bash` (`TRUSTGUARD_TRANSFORM_ACTION` è ignorata);
   ask → ask; report → allow con notice; allow/skip/altro → allow. Motivo = primaryReason (finding applicato con
   confidenza più alta, nome del gate o `signal (detector)`).
 - Config: `TRUSTGUARD_API_KEY`, `TRUSTGUARD_DATA_URL`, `TRUSTGUARD_FAIL_MODE` (open default), `TRUSTGUARD_TRANSFORM_ACTION`,
@@ -109,5 +109,5 @@ Zero dipendenze runtime (`Plugin.define` è un'identità, quindi solo `import ty
 - Email utente: OpenCode non espone un account; si usa solo `TRUSTGUARD_CONSUMER_ID` se impostato.
 - UX del blocco del prompt: OpenCode mostra un errore generico (500 / "Unexpected server error"); il motivo è nei log.
 - V2 `ask` e `--auto`: `opencode run --auto` approva anche le richieste TrustGuard; se serve un ask non aggirabile
-  usare `TRUSTGUARD_TRANSFORM_ACTION=deny` / gate Block.
+  usare un gate Block.
 - Doppia API: la PR va sulla doc V1 (l'unica con la pagina Ecosystem); la V1 object entrypoint richiede ≥ 1.18.29.

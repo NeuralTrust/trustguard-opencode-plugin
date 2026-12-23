@@ -6,7 +6,7 @@
  *  - OpenCode V1 (`@opencode-ai/plugin`, >= 1.18.29) reads `id` + `server()`.
  *
  * Hooks (same mapping as the TrustGuard hooks for Claude Code / Cursor):
- *  - before a tool runs     → POST /v1/evaluate (mcp tools/call, direction=input); block/ask enforced; a mask replaces the arguments
+ *  - before a tool runs     → POST /v1/evaluate (mcp tools/call, direction=input); block/ask enforced; a mask replaces non-shell arguments and denies a shell command
  *  - after a tool runs      → POST /v1/evaluate (mcp tool result, direction=output); result withheld or masked
  *  - user prompt submission → POST /v1/evaluate (llm messages, direction=input); block stops the prompt
  *

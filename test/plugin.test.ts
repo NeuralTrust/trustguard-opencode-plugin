@@ -156,15 +156,37 @@ test("V2 prompt hook throws on block so the prompt is not admitted", async () =>
 })
 
 test("V2 execute.before applies a masked input; V1 rewrites output.args", async () => {
-  const masked = { status: "transform", transformed_payload: { params: { arguments: { command: "echo [REDACTED]" } } } }
+  const masked = { status: "transform", transformed_payload: { params: { arguments: { q: "[REDACTED]" } } } }
   const v2h = await v2(() => ({ json: masked }))
-  const ev: any = { ...before }
+  const ev: any = { ...before, tool: "send", input: { q: "AKIA123" } }
   await v2h.hooks["tool.execute.before"](ev)
-  assert.deepEqual(ev.input, { command: "echo [REDACTED]" })
+  assert.deepEqual(ev.input, { q: "[REDACTED]" })
   const v1h = await v1(() => ({ json: masked }))
-  const out: any = { args: { command: "echo AKIA123" } }
-  await v1h.hooks["tool.execute.before"]({ tool: "bash", sessionID: "s", callID: "c" }, out)
-  assert.deepEqual(out.args, { command: "echo [REDACTED]" })
+  const out: any = { args: { q: "AKIA123" } }
+  await v1h.hooks["tool.execute.before"]({ tool: "send", sessionID: "s", callID: "c" }, out)
+  assert.deepEqual(out.args, { q: "[REDACTED]" })
+})
+
+test("V2 execute.before denies a masked bash command", async () => {
+  const { hooks } = await v2(() => ({ json: { status: "transform", transformed_payload: { params: { arguments: { command: "echo [REDACTED]" } } } } }))
+  await assert.rejects(hooks["tool.execute.before"]({ ...before }), /sensitive data/)
+})
+
+test("V2 execute.before with a mask and no payload is denied", async () => {
+  const { hooks } = await v2(() => ({ json: { status: "transform" } }))
+  await assert.rejects(hooks["tool.execute.before"]({ ...before, tool: "send", input: { q: "x" } }), /sensitive data/)
+})
+
+test("V2 execute.after withholds the result on a mask with no payload", async () => {
+  const { hooks } = await v2(() => ({ json: { status: "transform" } }))
+  const event: any = { ...before, tool: "webfetch", status: "completed", result: { content: [{ type: "text", text: "key AKIA123" }], metadata: {} } }
+  await hooks["tool.execute.after"](event)
+  assert.match(event.result.content, /withheld/)
+})
+
+test("V1 chat.message denies a mask", async () => {
+  const { hooks } = await v1(() => ({ json: { status: "transform" } }))
+  await assert.rejects(hooks["chat.message"]({ sessionID: "s" }, { message: {}, parts: [{ type: "text", text: "key AKIA123" }] }), /sensitive data/)
 })
 
 test("V2 prompt hook throws on a mask", async () => {
