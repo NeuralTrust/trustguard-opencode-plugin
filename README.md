@@ -119,6 +119,27 @@ locks it, as `api_key` does.
 On V2 the `ask` prompt is a regular OpenCode permission request with action `trustguard`; `opencode run --auto`
 auto-approves it, and non-interactive runs reject it.
 
+### What the person and the model see
+
+| TrustGuard answers | Text |
+| --- | --- |
+| `block` | `TrustGuard blocked this action: <reason>`, or `TrustGuard blocked this action` when TrustGuard gives no reason. A tool call fails with it. A withheld tool result is replaced by it, followed by the instruction to treat the result as untrusted |
+| `ask` | `TrustGuard needs your approval: <reason>`, or `A TrustGuard policy needs your approval to continue.` when it gives none. V1: the tool call fails with it. V2: it is the `message` of the permission request |
+| `transform` (mask) | `TrustGuard detected sensitive data`, and which control or detector found it, when the action is denied or a tool result is masked or withheld |
+
+The reason is `evidence.reason` of the first finding that decided and has one, kept to one printable line of at most
+1 KiB. It can name the control or the asset that blocked. Self-hosted TrustGuard older than v0.51.1 does not mark the
+controls that did not run, so their internal code can show as the reason.
+
+OpenCode decides where these texts show (checked with 1.19.6 and 2.6.7):
+
+- **Failed or withheld tool call:** the model gets the text. The person sees it in `opencode run`, and in the terminal
+  UI after opening the tool call.
+- **Approval prompt (V2):** the terminal UI shows only `Call tool trustguard`, not the `message`. Clients that read the
+  permission request from the server API get it.
+- **Blocked prompt:** nothing reaches the model. The person sees OpenCode's own error (`Unexpected server error` or
+  `UnexpectedStatus: 500`); the text is in OpenCode's server log.
+
 ## Logging
 
 Messages are prefixed with `trustguard-opencode:` (OpenCode V1: via the app log, service `trustguard-opencode`;

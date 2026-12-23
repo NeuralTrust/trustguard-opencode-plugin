@@ -78,7 +78,7 @@ export function createV1Server(factory: FactoryOptions = {}): V1Plugin {
         if (v.permission === "ask") {
           // V1 hooks cannot open an approval prompt: an `ask` verdict is enforced as a block.
           throw new TrustGuardBlockedError(
-            `${v.message || ASK_MESSAGE} OpenCode V1 plugins cannot ask for approval, so the action was blocked.`,
+            `${v.message || ASK_MESSAGE}\n\nOpenCode V1 plugins cannot ask for approval, so the action was blocked.`,
           )
         }
       },

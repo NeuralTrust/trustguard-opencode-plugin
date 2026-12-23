@@ -46,12 +46,17 @@ export const ENV = {
 
 export const silent = () => {}
 
-export function blockResponse(signal = "dangerous_command", detector = "code_sanitation") {
+export function blockResponse(signal = "dangerous_command", detector = "code_sanitation", reason?: string) {
   return {
     status: "block",
     trace_id: "tr_1",
     findings: [
-      { source: { kind: "detector", detector_name: detector }, signal: { type: signal, confidence: 0.97 }, outcome: { action: "block" } },
+      {
+        source: { kind: "detector", detector_name: detector },
+        signal: { type: signal, confidence: 0.97 },
+        outcome: { action: "block" },
+        ...(reason === undefined ? {} : { evidence: { reason } }),
+      },
     ],
   }
 }
