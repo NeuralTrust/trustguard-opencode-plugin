@@ -9,7 +9,7 @@ TrustGuard's [`POST /v1/evaluate`](https://docs.neuraltrust.ai/trustguard/api/ev
 
 | OpenCode event | Sent to TrustGuard as | Enforcement |
 | --- | --- | --- |
-| Before a tool runs (`tool.execute.before`) | `protocol: mcp`, `tools/call` with tool name + arguments, `direction: input` | `block` → tool call fails with a clear error the model sees · `ask` → OpenCode approval prompt (V2) · `transform` → `transform_action` |
+| Before a tool runs (`tool.execute.before`) | `protocol: mcp`, `tools/call` with tool name + arguments, `direction: input` | `block` → tool call fails with a clear error the model sees · `ask` → OpenCode approval prompt (V2) · `transform` (mask) → MCP and file tools run with TrustGuard's masked arguments; `bash` commands are denied, as is an empty or missing mask |
 | After a tool runs (`tool.execute.after`) | `protocol: mcp`, tool result, `direction: output` | `block` (e.g. indirect prompt injection) → result withheld · `transform` (DLP) → masked result from TrustGuard |
 | User prompt (`chat.message` V1 / `session.prompt` V2) | `protocol: llm`, user message, `direction: input` | `block` → prompt is not sent to the model |
 
@@ -60,7 +60,7 @@ export TRUSTGUARD_DATA_URL="https://trustguard.neuraltrust.ai"   # optional: thi
 | `TRUSTGUARD_API_KEY` | `api_key` | — | Collector key. **Without it (and without the TrustSensor broker) the plugin allows everything** and logs a warning. |
 | `TRUSTGUARD_DATA_URL` | `data_url` | `https://trustguard.neuraltrust.ai` | TrustGuard base URL (serves `/v1/evaluate`). Change it only for another region or a self-hosted data plane (see the collector's **Connection** tab). |
 | `TRUSTGUARD_FAIL_MODE` | `fail_mode` | `open` | When TrustGuard is unreachable, times out or returns non-200: `open` allows, `closed` denies. |
-| `TRUSTGUARD_TRANSFORM_ACTION` | `transform_action` | `ask` | How a `transform` verdict on a tool call is applied: `ask`, `deny` or `allow`. |
+| `TRUSTGUARD_TRANSFORM_ACTION` | `transform_action` | _(ignored)_ | Accepted so existing files load; ignored. A mask is applied to MCP and file tool calls and to tool results, and denied for prompts and `bash` commands. |
 | `TRUSTGUARD_TIMEOUT_MS` | `timeout_ms` | `5000` | Timeout for each evaluate call. |
 | `TRUSTGUARD_CONSUMER_ID` | `consumer_id` | — | Optional `consumer_id` sent with every evaluation. |
 | `TRUSTGUARD_BROKER` | `broker` | `auto` | `auto`: evaluate through the TrustSensor endpoint agent where it serves the hook. `off`: always use `api_key`. |
@@ -112,7 +112,7 @@ locks it, as `api_key` does.
 | --- | --- | --- | --- |
 | `allow`, `skip` | runs | unchanged | sent |
 | `report` | runs (finding logged) | unchanged | sent |
-| `transform` | `transform_action` (default `ask`) | replaced with TrustGuard's masked text, or withheld | sent |
+| `transform` (mask) | MCP and file tools: masked input applied; shell commands: denied (also denied if the mask is empty or missing) | replaced with TrustGuard's masked text, or withheld | not sent (OpenCode cannot rewrite a prompt) |
 | `ask` | V2: OpenCode approval prompt · V1: blocked (V1 plugins cannot prompt) | unchanged (ask gates do not apply to output) | sent |
 | `block` | fails with `TrustGuard blocked this action: <reason>` | withheld, model told to treat it as untrusted | not sent |
 

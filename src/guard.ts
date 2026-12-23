@@ -14,6 +14,8 @@ export interface Verdict {
   permission: Permission
   message: string
   fromTransform: boolean
+  /** Masked tool arguments to run instead of the original (tool calls only). */
+  maskedArgs?: Record<string, unknown>
   status: string
   response?: EvaluateResponse
 }
@@ -61,7 +63,7 @@ export class Guard {
     this.hostAttributes = opts.hostAttributes ?? {}
   }
 
-  /** PreToolUse equivalent: every tool call is scored as an MCP tools/call (ENG-1620). */
+  /** PreToolUse equivalent: every tool call is scored as an MCP tools/call. */
   async checkToolCall(call: ToolCall): Promise<Verdict> {
     if (!call.tool) return allow()
     const req = this.base("tool.execute.before", call)
@@ -72,7 +74,14 @@ export class Guard {
       method: "tools/call",
       params: { name: call.tool, arguments: toolArguments(call.args) },
     }
-    return this.run("tool.execute.before", req)
+    const v = await this.run("tool.execute.before", req)
+    if (!v.fromTransform) return v
+    // A mask is applied to non-shell tools and never forwarded as the original.
+    // A masked shell command is denied (mask tokens are shell globs), as is an unusable or empty mask.
+    const masked = maskedArguments(v.response?.transformed_payload)
+    const hadArgs = Object.keys(toolArguments(call.args)).length > 0
+    if (call.tool.toLowerCase() !== "bash" && masked && (!hadArgs || Object.keys(masked).length > 0)) return { ...v, maskedArgs: masked }
+    return { ...v, permission: "deny", message: `${v.message}; the action was blocked` }
   }
 
   /** PostToolUse equivalent: tool output is model-bound context, scored as an MCP tool result (direction=output). */
@@ -91,7 +100,7 @@ export class Guard {
     const v = await this.run("tool.execute.after", req)
 
     // The tool already ran. A gate `ask` on output must not revoke it; detector
-    // findings (block, or transform mapped to ask/deny) make the result untrusted.
+    // findings (block, or transform) make the result untrusted.
     if (v.permission === "deny" && !v.fromTransform) {
       return {
         action: "replace",
@@ -99,7 +108,7 @@ export class Guard {
         text: `[TrustGuard] ${v.message}. The tool result was withheld${UNTRUSTED_SUFFIX}`,
       }
     }
-    if (v.fromTransform && v.permission !== "allow") {
+    if (v.fromTransform) {
       const masked = maskedResultText(v.response?.transformed_payload)
       if (masked !== undefined) {
         return { action: "replace", reason: v.message, text: `${masked}\n\n[TrustGuard] ${v.message}; sensitive values were masked.` }
@@ -119,7 +128,10 @@ export class Guard {
     const req = this.base("chat.message", { tool: "", args: undefined, sessionID: input.sessionID, messageID: input.messageID })
     req.protocol = "llm"
     req.payload = { messages: [{ role: "user", content: input.text }] }
-    return this.run("chat.message", req)
+    const v = await this.run("chat.message", req)
+    // A prompt cannot be rewritten by the host: a mask is denied.
+    if (v.fromTransform) return { ...v, permission: "deny", message: `${v.message}; the prompt was blocked` }
+    return v
   }
 
   private base(event: string, call: ToolCall): EvaluateRequest {
@@ -176,8 +188,8 @@ export class Guard {
 }
 
 /**
- * block → deny · transform → transform_action (ask by default) · ask → ask ·
- * report → allow with notice · allow / skip / unknown → allow.
+ * block → deny · transform → allow, flagged fromTransform (callers apply the mask or deny) ·
+ * ask → ask · report → allow with notice · allow / skip / unknown → allow.
  */
 export function applyVerdict(cfg: Config, res: EvaluateResponse): Verdict {
   const reason = primaryReason(res.findings ?? [])
@@ -187,8 +199,7 @@ export function applyVerdict(cfg: Config, res: EvaluateResponse): Verdict {
       return { permission: "deny", message: reason ? `${BLOCKED_MESSAGE}: ${reason}` : BLOCKED_MESSAGE, fromTransform: false, status, response: res }
     case "transform": {
       const message = reason ? `TrustGuard detected sensitive data: ${reason}` : "TrustGuard detected sensitive data"
-      const permission: Permission = cfg.transformAction === "deny" ? "deny" : cfg.transformAction === "allow" ? "allow" : "ask"
-      return { permission, message, fromTransform: true, status, response: res }
+      return { permission: "allow", message, fromTransform: true, status, response: res }
     }
     case "ask":
       return { permission: "ask", message: ASK_MESSAGE, fromTransform: false, status, response: res }
@@ -241,6 +252,11 @@ export function toolArguments(args: unknown): Record<string, unknown> {
     }
   }
   return { input: args }
+}
+
+function maskedArguments(payload: Record<string, unknown> | null | undefined): Record<string, unknown> | undefined {
+  const args = (payload as { params?: { arguments?: unknown } } | null | undefined)?.params?.arguments
+  return args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : undefined
 }
 
 function maskedResultText(payload: Record<string, unknown> | null | undefined): string | undefined {
