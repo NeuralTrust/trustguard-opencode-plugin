@@ -154,3 +154,20 @@ test("V2 prompt hook throws on block so the prompt is not admitted", async () =>
   const { hooks } = await v2(() => ({ json: blockResponse("jailbreak", "prompt_guard") }))
   await assert.rejects(hooks["session.prompt"]({ sessionID: "ses", messageID: "m", prompt: { text: "DAN mode" } }), /jailbreak/)
 })
+
+test("V2 execute.before applies a masked input; V1 rewrites output.args", async () => {
+  const masked = { status: "transform", transformed_payload: { params: { arguments: { command: "echo [REDACTED]" } } } }
+  const v2h = await v2(() => ({ json: masked }))
+  const ev: any = { ...before }
+  await v2h.hooks["tool.execute.before"](ev)
+  assert.deepEqual(ev.input, { command: "echo [REDACTED]" })
+  const v1h = await v1(() => ({ json: masked }))
+  const out: any = { args: { command: "echo AKIA123" } }
+  await v1h.hooks["tool.execute.before"]({ tool: "bash", sessionID: "s", callID: "c" }, out)
+  assert.deepEqual(out.args, { command: "echo [REDACTED]" })
+})
+
+test("V2 prompt hook throws on a mask", async () => {
+  const { hooks } = await v2(() => ({ json: { status: "transform" } }))
+  await assert.rejects(hooks["session.prompt"]({ sessionID: "ses", messageID: "m", prompt: { text: "key" } }), /sensitive data/)
+})

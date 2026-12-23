@@ -6,7 +6,7 @@
  *  - OpenCode V1 (`@opencode-ai/plugin`, >= 1.18.29) reads `id` + `server()`.
  *
  * Hooks (same mapping as the TrustGuard hooks for Claude Code / Cursor):
- *  - before a tool runs     → POST /v1/evaluate (mcp tools/call, direction=input); block/ask/transform enforced
+ *  - before a tool runs     → POST /v1/evaluate (mcp tools/call, direction=input); block/ask enforced; a mask replaces the arguments
  *  - after a tool runs      → POST /v1/evaluate (mcp tool result, direction=output); result withheld or masked
  *  - user prompt submission → POST /v1/evaluate (llm messages, direction=input); block stops the prompt
  *
@@ -74,6 +74,7 @@ export function createV1Server(factory: FactoryOptions = {}): V1Plugin {
           callID: event.callID,
         })
         if (v.permission === "deny") throw new TrustGuardBlockedError(v.message || BLOCKED_MESSAGE)
+        if (v.maskedArgs) output.args = v.maskedArgs
         if (v.permission === "ask") {
           // V1 hooks cannot open an approval prompt: an `ask` verdict is enforced as a block.
           throw new TrustGuardBlockedError(
@@ -144,6 +145,7 @@ export function createV2Setup(factory: FactoryOptions = {}): V2Setup {
         messageID: event.messageID,
       })
       if (v.permission === "deny") throw new TrustGuardBlockedError(v.message || BLOCKED_MESSAGE)
+      if (v.maskedArgs) event.input = v.maskedArgs
       if (v.permission === "ask") {
         const message = v.message || ASK_MESSAGE
         pending.set(event.id, message)

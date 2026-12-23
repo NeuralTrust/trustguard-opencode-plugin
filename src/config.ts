@@ -19,7 +19,7 @@ export interface Config {
   apiKey: string
   /** Verdict when TrustGuard is unreachable or errors: "open" allows, "closed" denies. */
   failMode: "open" | "closed"
-  /** How a `transform` verdict (DLP found PII/secrets) is applied to a tool call. */
+  /** Parsed for existing config files; no longer read (a mask is applied or denied). */
   transformAction: "ask" | "deny" | "allow"
   /** Attach a notice when findings are report-only. */
   reportNotice: boolean
