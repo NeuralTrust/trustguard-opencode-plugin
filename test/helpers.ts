@@ -55,7 +55,7 @@ export function blockResponse(signal = "dangerous_command", detector = "code_san
         source: { kind: "detector", detector_name: detector },
         signal: { type: signal, confidence: 0.97 },
         outcome: { action: "block" },
-        ...(reason === undefined ? {} : { evidence: { reason } }),
+        ...(reason === undefined ? {} : { evidence: { public_reason: reason } }),
       },
     ],
   }

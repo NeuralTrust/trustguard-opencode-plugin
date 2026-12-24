@@ -16,7 +16,7 @@ export interface Finding {
   signal?: { type?: string; confidence?: number }
   outcome?: { action?: string }
   evidence?: Record<string, unknown>
-  /** The control did not run; its evidence.reason is an internal code, not text for people. */
+  /** The control did not run, so it found nothing. */
   not_executed?: boolean
 }
 

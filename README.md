@@ -123,13 +123,12 @@ auto-approves it, and non-interactive runs reject it.
 
 | TrustGuard answers | Text |
 | --- | --- |
-| `block` | `TrustGuard blocked this action: <reason>`, or `TrustGuard blocked this action` when TrustGuard gives no reason. A tool call fails with it. A withheld tool result is replaced by it, followed by the instruction to treat the result as untrusted |
+| `block` | `TrustGuard blocked this action: <reason>`, or `TrustGuard blocked this action` when TrustGuard gives no reason. A tool call fails with it. A withheld tool result is replaced by `TrustGuard blocked this tool result: <reason>`, followed by a note that the call was already made and the instruction to treat the result as untrusted |
 | `ask` | `TrustGuard needs your approval: <reason>`, or `A TrustGuard policy needs your approval to continue.` when it gives none. V1: the tool call fails with it. V2: it is the `message` of the permission request |
 | `transform` (mask) | `TrustGuard detected sensitive data`, and which control or detector found it, when the action is denied or a tool result is masked or withheld |
 
-The reason is `evidence.reason` of the first finding that decided and has one, kept to one printable line of at most
-1 KiB. It can name the control or the asset that blocked. Self-hosted TrustGuard older than v0.51.1 does not mark the
-controls that did not run, so their internal code can show as the reason.
+The reason is `evidence.public_reason` of the first finding that decided and has one, kept to one printable line of at most
+1 KiB. A TrustGuard that does not send that field yet gets the texts without a reason.
 
 OpenCode decides where these texts show (checked with 1.19.6 and 2.6.7):
 

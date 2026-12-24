@@ -3,6 +3,8 @@ import { eventEnabled, type Config } from "./config.ts"
 
 export const LOG_PREFIX = "trustguard-opencode"
 export const BLOCKED_MESSAGE = "TrustGuard blocked this action"
+/** The block of a call that was already made: an agent told otherwise could make it again. */
+export const BLOCKED_RESULT_MESSAGE = "TrustGuard blocked this tool result"
 export const ASK_PREFIX = "TrustGuard needs your approval"
 export const ASK_MESSAGE = "A TrustGuard policy needs your approval to continue."
 export const UNTRUSTED_SUFFIX =
@@ -110,10 +112,11 @@ export class Guard {
     // The tool already ran. A gate `ask` on output must not revoke it; detector
     // findings (block, or transform) make the result untrusted.
     if (v.permission === "deny" && !v.fromTransform) {
+      const message = v.message.replace(BLOCKED_MESSAGE, BLOCKED_RESULT_MESSAGE)
       return {
         action: "replace",
-        reason: v.message,
-        text: `[TrustGuard] ${v.message}\n\nThe tool result was withheld${UNTRUSTED_SUFFIX}`,
+        reason: message,
+        text: `[TrustGuard] ${message}\n\nThe tool call was already made and its result was withheld${UNTRUSTED_SUFFIX}`,
       }
     }
     if (v.fromTransform) {
@@ -232,13 +235,13 @@ export function applyVerdict(cfg: Config, res: EvaluateResponse): Verdict {
 }
 
 /**
- * The text TrustGuard wrote for a block or an ask: the first evidence.reason with something to show among the findings
+ * The text TrustGuard wrote for a block or an ask: the first evidence.public_reason with something to show among the findings
  * whose action is the response status, as one line of bounded length. Empty when there is none.
  */
 function verdictReason(findings: Finding[], status: string): string {
   for (const f of findings) {
     if (f.not_executed === true || f.outcome?.action !== status) continue
-    const raw = f.evidence?.reason
+    const raw = f.evidence?.public_reason
     if (typeof raw !== "string") continue
     const reason = clip(raw.replace(UNSEEN, " ").trim(), MAX_REASON_BYTES).trimEnd()
     if (reason) return reason
