@@ -127,7 +127,7 @@ export class Guard {
       return {
         action: "replace",
         reason: v.message,
-        text: `[TrustGuard] ${v.message}. The tool result was withheld${UNTRUSTED_SUFFIX}`,
+        text: `[TrustGuard] ${v.message}. The tool call was already made and its result was withheld${UNTRUSTED_SUFFIX}`,
       }
     }
     return v.message ? { action: "keep", notice: v.message } : { action: "keep" }
