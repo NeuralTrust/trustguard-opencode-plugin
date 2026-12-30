@@ -20,8 +20,9 @@ nessuna PR aperta.
 - Risposta: `status` ∈ allow · report · transform · ask · block · skip, `findings[]`, `trace_id`, `transformed_payload`.
   HTTP 200 anche per `block`; ogni non-200 (400/401/402/403/429/500/503), timeout o errore di rete → fail mode.
 - Criterio (applyVerdict identico): block → deny; transform → maschera applicata ai tool non shell, negata per prompt e per `bash` (`TRUSTGUARD_TRANSFORM_ACTION` è ignorata);
-  ask → ask; report → allow con notice; allow/skip/altro → allow. Motivo = primaryReason (finding applicato con
-  confidenza più alta, nome del gate o `signal (detector)`).
+  ask → ask; report → allow con notice; allow/skip/altro → allow. Motivo di block e ask = `evidence.public_reason` del primo
+  finding che ha deciso e ne ha uno; etichetta di maschere e report = primaryReason (finding applicato con confidenza
+  più alta, nome del gate o `signal (detector)`).
 - Config: `TRUSTGUARD_API_KEY`, `TRUSTGUARD_DATA_URL`, `TRUSTGUARD_FAIL_MODE` (open default), `TRUSTGUARD_TRANSFORM_ACTION`,
   `TRUSTGUARD_TIMEOUT_MS` (5000), `TRUSTGUARD_CONSUMER_ID`; file utente `~/.trustguard/opencode.json`, file gestito MDM
   `/etc/trustguard/opencode.json` (+ macOS/Windows) che blocca api_key/data_url/fail_mode. Senza chiave: allow + warning.

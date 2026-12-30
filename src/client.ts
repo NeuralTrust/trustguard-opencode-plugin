@@ -16,6 +16,8 @@ export interface Finding {
   signal?: { type?: string; confidence?: number }
   outcome?: { action?: string }
   evidence?: Record<string, unknown>
+  /** The control did not run, so it found nothing. */
+  not_executed?: boolean
 }
 
 export interface EvaluateResponse {
