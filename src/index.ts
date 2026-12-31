@@ -74,7 +74,9 @@ export function createV1Server(factory: FactoryOptions = {}): V1Plugin {
           callID: event.callID,
         })
         if (v.permission === "deny") throw new TrustGuardBlockedError(v.message || BLOCKED_MESSAGE)
-        if (v.maskedArgs) output.args = v.maskedArgs
+        if (v.maskedArgs && !replaceArgs(output.args, v.maskedArgs)) {
+          throw new TrustGuardBlockedError(`${v.message}; the action was blocked`)
+        }
         if (v.permission === "ask") {
           // V1 hooks cannot open an approval prompt: an `ask` verdict is enforced as a block.
           throw new TrustGuardBlockedError(
@@ -84,16 +86,20 @@ export function createV1Server(factory: FactoryOptions = {}): V1Plugin {
       },
 
       "tool.execute.after": async (event, output) => {
-        if (typeof output?.output !== "string") return
+        // OpenCode's own tools give their text in `output`; an MCP tool gives its raw result, `{ content: [...] }`.
+        const mcp = typeof output?.output !== "string" ? (output as unknown as { content?: unknown } | undefined) : undefined
+        const text = mcp ? resultTexts(mcp.content) : output?.output
+        if (text === undefined) return
         const d = await guard.checkToolResult({
           tool: event.tool,
           args: event.args,
           sessionID: event.sessionID,
           callID: event.callID,
-          output: output.output,
+          output: text,
         })
         if (d.action === "replace") {
-          output.output = d.text
+          if (mcp) mcp.content = [{ type: "text", text: d.text }]
+          else output.output = d.text
           output.metadata = { ...(output.metadata ?? {}), trustguard: { replaced: true, reason: d.reason } }
         }
       },
@@ -198,11 +204,23 @@ export function createV2Setup(factory: FactoryOptions = {}): V2Setup {
   }
 }
 
-// Each text part is sent as its own block, as TrustGate sees an MCP result.
+// OpenCode V1 runs the tool with the object it passed to the hook, so the arguments are replaced inside it.
+function replaceArgs(args: unknown, masked: Record<string, unknown>): boolean {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false
+  const target = args as Record<string, unknown>
+  const next = { ...masked }
+  for (const key of Object.keys(target)) delete target[key]
+  Object.assign(target, next)
+  return true
+}
+
+// Each text part is sent as its own block, as TrustGate sees an MCP result. The text of an embedded resource counts too.
 function resultTexts(content: unknown): string[] | undefined {
   if (typeof content === "string") return [content]
   if (!Array.isArray(content)) return undefined
-  const texts = content.filter((c: any) => c?.type === "text" && typeof c.text === "string").map((c: any) => c.text as string)
+  const texts = content
+    .map((c: any) => (c?.type === "text" ? c.text : c?.type === "resource" ? c.resource?.text : undefined))
+    .filter((t: unknown): t is string => typeof t === "string")
   return texts.length ? texts : undefined
 }
 
