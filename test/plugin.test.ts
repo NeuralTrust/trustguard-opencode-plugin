@@ -49,6 +49,54 @@ test("V1 tool.execute.after replaces a blocked result", async () => {
   assert.equal(output.metadata.trustguard.replaced, true)
 })
 
+// The shape OpenCode V1 gives the hook for an MCP tool: the raw result, read again after the hook.
+const mcpResult = () =>
+  ({
+    content: [
+      { type: "text", text: "first" },
+      { type: "image", data: "x", mimeType: "image/png" },
+      { type: "resource", resource: { uri: "file:///a.txt", text: "second" } },
+    ],
+  }) as any
+
+test("V1 tool.execute.after evaluates the raw result of an MCP tool", async () => {
+  const { hooks, calls } = await v1(() => ({ json: { status: "allow" } }))
+  const result = mcpResult()
+  await hooks["tool.execute.after"]({ tool: "search", sessionID: "s", callID: "c", args: {} }, result)
+  assert.deepEqual(calls[0].body.payload.result.content, [
+    { type: "text", text: "first" },
+    { type: "text", text: "second" },
+  ])
+  assert.equal(calls[0].body.direction, "output")
+  assert.deepEqual(result, mcpResult())
+})
+
+test("V1 tool.execute.after replaces the content of an MCP result on a block and on a mask", async () => {
+  const blocked = await v1(() => ({ json: blockResponse("indirect_prompt_injection", "agent_security") }))
+  const result = mcpResult()
+  await blocked.hooks["tool.execute.after"]({ tool: "search", sessionID: "s", callID: "c", args: {} }, result)
+  assert.equal(result.content.length, 1)
+  assert.match(result.content[0].text, /withheld/)
+  assert.equal(result.metadata.trustguard.replaced, true)
+
+  const masked = await v1(() => ({
+    json: { status: "transform", findings: [], transformed_payload: { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "[MASKED]" }] } } },
+  }))
+  const secret = mcpResult()
+  await masked.hooks["tool.execute.after"]({ tool: "search", sessionID: "s", callID: "c", args: {} }, secret)
+  assert.equal(secret.content.length, 1)
+  assert.match(secret.content[0].text, /^\[MASKED\]/)
+})
+
+test("V1 tool.execute.before masks the arguments the tool runs with", async () => {
+  const { hooks } = await v1(() => ({ json: { status: "transform", findings: [], transformed_payload: { params: { arguments: { q: "[MASKED]" } } } } }))
+  // OpenCode passes a wrapper to the hook and then runs the tool with its own reference.
+  const args: Record<string, unknown> = { q: "SECRET", extra: "SECRET" }
+  await hooks["tool.execute.before"]({ tool: "search", sessionID: "s", callID: "c" }, { args })
+  assert.deepEqual(args, { q: "[MASKED]" })
+  await assert.rejects(hooks["tool.execute.before"]({ tool: "search", sessionID: "s", callID: "c" }, { args: "SECRET" }), /the action was blocked/)
+})
+
 test("V1 chat.message blocks a prompt on block, ignores synthetic parts", async () => {
   const { hooks, calls } = await v1(() => ({ json: blockResponse("jailbreak", "prompt_guard") }))
   await assert.rejects(
